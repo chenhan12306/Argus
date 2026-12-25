@@ -73,16 +73,26 @@ impl SystemStats {
             && usage.cores.len() == self.cores.len()
         {
             self.cpu = usage.total;
-            self.cpu_kernel = self.cpu_kernel.min(self.cpu);
-            for ((core, kernel), value) in self
-                .cores
-                .iter_mut()
-                .zip(self.core_kernel.iter_mut())
-                .zip(&usage.cores)
-            {
-                *core = Some(*value);
-                *kernel = kernel.map(|kernel| kernel.min(*value));
+            for (i, value) in usage.cores.iter().enumerate() {
+                self.cores[i] = Some(*value);
+                self.core_kernel[i] = if let Some(kernels) = &usage.cores_kernel {
+                    Some(kernels[i])
+                } else {
+                    self.core_kernel[i].map(|kernel| kernel.min(*value))
+                };
             }
+            if let Some(kernels) = &usage.cores_kernel {
+                let busy: f32 = usage.cores.iter().sum();
+                if busy > 0. {
+                    self.cpu_kernel = kernels
+                        .iter()
+                        .zip(&usage.cores)
+                        .map(|(&share, &core)| share * core)
+                        .sum::<f32>()
+                        / busy;
+                }
+            }
+            self.cpu_kernel = self.cpu_kernel.min(self.cpu);
         }
         self.memory_compression = compression.map(|store| {
             let process = (store.pid != 0)
@@ -743,6 +753,7 @@ mod tests {
             Some(&crate::cpu::CycleUsage {
                 total: 20.,
                 cores: vec![35., 5.],
+                cores_kernel: None,
             }),
             None,
             &[],
@@ -756,11 +767,37 @@ mod tests {
             Some(&crate::cpu::CycleUsage {
                 total: 90.,
                 cores: vec![90.],
+                cores_kernel: None,
             }),
             None,
             &[],
         );
         assert_eq!(stats.cpu, 20.);
+    }
+
+    #[test]
+    fn hypervisor_kernel_shares_replace_per_core_splits() {
+        let mut stats = SystemStats {
+            cpu: 3.,
+            cpu_kernel: 1.,
+            cores: vec![Some(3.); 4],
+            core_kernel: vec![Some(1.); 4],
+            logical_cpus: 4,
+            ..Default::default()
+        };
+        stats.finish_with_processes(
+            Some(&CycleUsage {
+                total: 94.,
+                cores: vec![90., 95., 92., 99.],
+                cores_kernel: Some(vec![5., 4., 6., 8.]),
+            }),
+            None,
+            &[],
+        );
+        assert_eq!(stats.cpu, 94.);
+        assert_eq!(stats.cores, [Some(90.), Some(95.), Some(92.), Some(99.)]);
+        assert_eq!(stats.core_kernel, [Some(5.), Some(4.), Some(6.), Some(8.)]);
+        assert!(stats.cpu_kernel > 5. && stats.cpu_kernel < 8.);
     }
 
     #[test]

@@ -159,6 +159,7 @@ pub(crate) fn cycle_usage(capacity: f64, idle: &[u64]) -> Option<CycleUsage> {
             .iter()
             .map(|cycles| busy(*cycles as f64, each))
             .collect(),
+        cores_kernel: None,
     })
 }
 

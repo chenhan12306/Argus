@@ -33,6 +33,8 @@ use crate::sessions::LogonSession;
 #[cfg(windows)]
 use crate::sessions::SessionTracker;
 #[cfg(windows)]
+use crate::hypervisor_cpu::HypervisorCpuSampler;
+#[cfg(windows)]
 use crate::system::SystemTracker;
 use crate::system::{CompressionStore, CycleUsage, SystemStats};
 
@@ -43,6 +45,10 @@ pub trait SystemSource {
     fn precise_idle_fraction(&self) -> Option<f64>;
     fn compression_store(&self) -> Option<CompressionStore>;
     fn sessions(&mut self) -> Vec<LogonSession>;
+    /// Physical CPU utilization when native counters under-report guest load.
+    fn hypervisor_cpu_usage(&mut self, _logical_cpus: u32) -> Option<CycleUsage> {
+        None
+    }
 }
 
 /// Source of process rows, idle-cycle usage, and taskbar windows.
@@ -106,6 +112,7 @@ pub trait HardwareSource {
 pub struct WinSystemSource {
     system: SystemTracker,
     sessions: SessionTracker,
+    hypervisor_cpu: HypervisorCpuSampler,
 }
 
 #[cfg(windows)]
@@ -114,8 +121,10 @@ impl WinSystemSource {
         Self {
             system: startup_phase("collector.system", SystemTracker::new),
             sessions: startup_phase("collector.sessions", SessionTracker::new),
+            hypervisor_cpu: HypervisorCpuSampler::new(),
         }
     }
+
 }
 
 #[cfg(windows)]
@@ -145,6 +154,10 @@ impl SystemSource for WinSystemSource {
 
     fn sessions(&mut self) -> Vec<LogonSession> {
         sample_phase("sessions", || self.sessions.sample())
+    }
+
+    fn hypervisor_cpu_usage(&mut self, logical_cpus: u32) -> Option<CycleUsage> {
+        self.hypervisor_cpu.sample(logical_cpus)
     }
 }
 
@@ -755,11 +768,17 @@ where
             self.console_hosts.shrink_to(reserve);
         }
 
-        // Where the processor clock checks out, total and per-processor usage
-        // come from idle cycles over the processes' own interval: the time
-        // counters' figures stay only where it does not.
+        // Physical CPU utilization under Hyper-V classic/core scheduler, else
+        // idle-cycle usage when the processor clock checks out.
+        let hypervisor_cpu = self
+            .system
+            .hypervisor_cpu_usage(logical_cpus)
+            .or_else(|| self.processes.cycle_usage().cloned());
+        let cycle_usage = hypervisor_cpu
+            .as_ref()
+            .or(self.processes.cycle_usage());
         system.finish_with_processes(
-            self.processes.cycle_usage(),
+            cycle_usage,
             self.system.compression_store(),
             &processes,
         );

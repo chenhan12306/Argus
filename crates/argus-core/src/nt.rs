@@ -77,6 +77,46 @@ pub const SYSTEM_BASIC_PROCESS_INFORMATION: SYSTEM_INFORMATION_CLASS =
 pub const SYSTEM_EXTENDED_HANDLE_INFORMATION: SYSTEM_INFORMATION_CLASS =
     SYSTEM_INFORMATION_CLASS(64);
 pub const SYSTEM_MEMORY_LIST_INFORMATION: SYSTEM_INFORMATION_CLASS = SYSTEM_INFORMATION_CLASS(80);
+pub const SYSTEM_HYPERVISOR_INFORMATION: SYSTEM_INFORMATION_CLASS = SYSTEM_INFORMATION_CLASS(0x5B);
+
+/// Active hypervisor scheduler kind (classic/core/root); none when no hypervisor.
+pub fn hypervisor_scheduler_type() -> Option<u8> {
+    let build = windows_build()?;
+    if build < 18362 {
+        return None;
+    }
+    #[repr(C)]
+    struct Info {
+        connected: u8,
+        debugging: u8,
+        present: u8,
+        scheduler: u8,
+        spare: [u8; 4],
+        enlightenments: u64,
+    }
+    let mut info = Info {
+        connected: 0,
+        debugging: 0,
+        present: 0,
+        scheduler: 0,
+        spare: [0; 4],
+        enlightenments: 0,
+    };
+    let mut returned = 0;
+    let status = unsafe {
+        NtQuerySystemInformation(
+            SYSTEM_HYPERVISOR_INFORMATION,
+            (&mut info as *mut Info).cast(),
+            size_of::<Info>() as u32,
+            &mut returned,
+        )
+    };
+    (status.is_ok()
+        && returned as usize == size_of::<Info>()
+        && info.present != 0
+        && info.scheduler != 0)
+        .then_some(info.scheduler)
+}
 pub const SYSTEM_PAGE_FILE_INFORMATION: SYSTEM_INFORMATION_CLASS = SYSTEM_INFORMATION_CLASS(18);
 /// A `SYSTEM_PAGEFILE_INFORMATION` record without the file name after it: the
 /// next record's offset, the total, in-use and peak size in pages (`u32` each),

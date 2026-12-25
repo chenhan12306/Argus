@@ -12,6 +12,7 @@ pub mod collector;
 pub mod connections;
 #[cfg(windows)]
 mod cpu;
+mod hypervisor_cpu;
 mod cycles;
 #[cfg(windows)]
 pub mod debugger;

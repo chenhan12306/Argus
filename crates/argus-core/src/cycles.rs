@@ -8,4 +8,6 @@
 pub struct CycleUsage {
     pub total: f32,
     pub cores: Vec<f32>,
+    /// Kernel portion per core when taken from Hyper-V counters; lengths match `cores`.
+    pub cores_kernel: Option<Vec<f32>>,
 }

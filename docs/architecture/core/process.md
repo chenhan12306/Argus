@@ -132,6 +132,8 @@
 
 处理器时钟未通过[进程的 CPU 占用](#进程的-cpu-占用)一节的校验时，整体与各逻辑处理器沿用[时间计数](#时间计数)。
 
+在 Hyper-V **Classic** 或 **Core** 调度器下（非默认的 Root 调度器），根分区上的空闲周期与处理器时间计数不包含客户机分区直接在管理程序下消耗的时间。此时代码经 PDH 读取 `\Hyper-V Hypervisor Logical Processor(*)\% Total Run Time`，按 `Hv LP N` 实例名映射到与各处理器组一致的逻辑处理器下标，并优先于空闲周期与时间计数作为整体与各核占用。调度器类型取自 `SystemHypervisorInformation`（Windows 10 1903 及更高版本）。Root 调度器或计数器不可用时行为与改动前相同。
+
 ### 时间计数
 
 时间计数使用独立空闲时间，以及 `SystemProcessorPerformanceInformation` 的总时间差量。独立空闲时间可避开部分系统的旧 `IdleTime` 将短时运行计入空闲的问题。
